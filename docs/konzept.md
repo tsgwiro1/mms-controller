@@ -4,6 +4,8 @@
 
 Annahmen, die noch niemand bestätigt hat, sind im Text mit **[ANNAHME]** markiert und unter «Offene Punkte» gesammelt. Alle Änderungen stehen am Schluss.
 
+Eine mögliche neue Richtung mit ESP32, abgesetzter Bedieneinheit und Webinterface steht unter «Brainstorming: mögliche Weiterentwicklung». Sie ist noch nicht entschieden.
+
 ## Ziel und Rahmen
 
 Eine eigene Steuerung dosiert MMS Öl über eine Peristaltikpumpe an eine Düse mit getrennten Anschlüssen für Luft und Kühlmittel und schaltet die Druckluft. Die Firmware ist eine eigenständige Entwicklung.
@@ -32,7 +34,7 @@ Die Steuerung baut auf vorhandenen Teilen auf: Blue Pill, StepStick Treiber und 
 | Pumpenschlauch | Silikon, Masse des mitgelieferten Schlauchs noch zu messen. Ziel 1,6 mm innen, z. B. Boxer Innovasil 1,6 x 1,6 mm (innen x Wand) | Ersatzschlauch muss in Aussendurchmesser und Wandstärke zum Pumpenkopf passen. Vorher Quelltest im S3G (1 bis 2 Wochen). Innovaprene ist für Öl nicht geeignet |
 | Display | I2C, OLED 128x64 (SSD1306/SH1106) oder LCD 2004 | Auswahl offen |
 | Bedienung | Drehgeber mit Taster, 4 Taster mit LED | Siehe Bedienelemente |
-| Eingänge CNC | M7 und M8 je über Optokoppler | Galvanisch getrennt |
+| Eingänge CNC | M7 und M8 als zwei separate Eingänge, immer per Kabel, je über Optokoppler | Für potentialfreien Kontakt oder 24 V Signal. Beide Anschlüsse jedes Optokopplers sind auf Klemmen geführt, dazu 24 V und GND der Steuerung |
 | Luftventil | Vorhandenes Magnetventil, neu von der Steuerung geschaltet (MOSFET) | Bisher direkt an M7. Pull-down am Gate |
 | Sicherer Zustand | Pull-up an ENABLE nach 3,3 V, Pull-down am Gate des Ventil-MOSFET | Hält Pumpe und Luft aus, solange der MCU nicht läuft (siehe Sicherer Zustand) |
 | Versorgung | 24 V für Treiber und Ventil, Step Down für 5 V bzw. 3,3 V |  |
@@ -61,7 +63,19 @@ Die Steuerung braucht 9 digitale Eingänge, 8 digitale Ausgänge und den I2C Bus
 | LED Vorfüllen (grün), Leeren (rot), Luft, MMS | Ausgang | digital | Blinken in Software |
 | Display | I2C | SDA, SCL |  |
 
-Hinweise zur Pinwahl: PA13 und PA14 (SWD) sowie PA11 und PA12 (USB) frei lassen, BOOT0 beachten. ENABLE und Luftventil nicht auf PA15, PB3 oder PB4 legen: Das sind nach einem Reset JTAG Pins ([Datenblatt STM32F103x8/xB](https://raw.githubusercontent.com/spark/core/master/Datasheets/ST_STM32F103CB.pdf), Pin Tabelle). Eingänge mit 24 V Bezug nie direkt, nur über Optokoppler. Ob die Eding Ausgänge Open Collector oder Relais sind und welche Spannung sie haben, ist noch zu prüfen.
+Hinweise zur Pinwahl: PA13 und PA14 (SWD) sowie PA11 und PA12 (USB) frei lassen, BOOT0 beachten. ENABLE und Luftventil nicht auf PA15, PB3 oder PB4 legen: Das sind nach einem Reset JTAG Pins ([Datenblatt STM32F103x8/xB](https://raw.githubusercontent.com/spark/core/master/Datasheets/ST_STM32F103CB.pdf), Pin Tabelle). Eingänge mit 24 V Bezug nie direkt, nur über Optokoppler.
+
+**Anschluss von M7 und M8**
+
+Jeder Eingang hat zwei eigene Klemmen (IN+ und IN−), der Vorwiderstand ist für 24 V ausgelegt, mit Verpolschutz.
+
+| Signal der CNC | Anschluss |
+| --- | --- |
+| 24 V Signal | Signal an IN+, GND der CNC an IN− |
+| Potentialfreier Kontakt (Relais) | 24 V der Steuerung über den Kontakt an IN+, IN− an GND der Steuerung |
+| Open Collector (NPN) | 24 V an IN+, Ausgang der CNC an IN−, gemeinsamer GND nötig |
+
+Welche Art die Eding Ausgänge haben, ist noch zu prüfen.
 
 ## Bedienelemente und LEDs
 
@@ -329,6 +343,92 @@ Die Steuerung setzt voraus, dass Fusion für Alu M8 und für Kunststoff M7 ausgi
 - M9 lässt M7 und M8 gleichzeitig fallen: MMS endet mit Retract, Luft geht aus, sofern nicht von Hand an. Die Flankenlogik deckt das ab.
 - M7 und M8 zusammen (z. B. „Flood und Mist“) sind zulässig, MMS schliesst Luft ohnehin ein.
 
+## Brainstorming: mögliche Weiterentwicklung
+
+**In diesem Abschnitt ist nichts entschieden, ausser was als festgelegt bezeichnet ist.** Er sammelt, was möglich und interessant wäre. Die übrigen Abschnitte beschreiben weiterhin die Variante mit STM32 und einem einzigen Gerät. Was hier beschlossen wird, wandert dorthin.
+
+**Idee: zwei Geräte**
+
+| | Haupteinheit | Bedieneinheit (Fernbedienung) |
+| --- | --- | --- |
+| Ort | Bei Tank und Druckluftleitungen | Bei der Maschinensteuerung |
+| Aufgabe | Pumpe, Luftventil, M7 und M8, alle Abläufe und Sperren | Hauptbedienung und Anzeige |
+| Bedienung | Wenige Elemente vor Ort, z. B. die vier Taster mit LED | Display, Drehgeber, Taster |
+| Controller | ESP32, z. B. ESP32-S3 | ESP32 |
+
+Das Luftventil sitzt bei den Druckluftleitungen und wird immer von der Haupteinheit geschaltet, nie direkt von der CNC oder der Bedieneinheit. Nur so gelten die Sperren zwischen Pumpe und Luft in jedem Fall.
+
+**Grundsätze für alle Varianten (Vorschlag)**
+
+- Die Haupteinheit arbeitet eigenständig. Fällt die Verbindung oder die Bedieneinheit aus, reagiert sie weiter auf M7, M8 und die Taster vor Ort. Eine laufende Kühlung läuft weiter.
+- Die Bedieneinheit schickt Wünsche, die Haupteinheit entscheidet. Alle Sperren gelten für Taster, Bedieneinheit und Webinterface gleich.
+- Angezeigt wird nur, was die Haupteinheit zurückmeldet, nie der vermutete Zustand.
+- Der sichere Zustand (Pull-up an ENABLE, Pull-down am Ventil, Watchdog) bleibt nötig, unabhängig vom Controller.
+
+**M7 und M8 (festgelegt)**
+
+M7 und M8 kommen immer per Kabel von der Maschinensteuerung, als zwei separate Eingänge und immer direkt an die Haupteinheit. Sie laufen nie über die Bedieneinheit oder eine Datenverbindung. Fällt diese aus, schaltet die CNC die Kühlung trotzdem.
+
+**Verbindung zwischen den Geräten**
+
+| Option | Dafür | Dagegen |
+| --- | --- | --- |
+| WLAN über den Router (REST und WebSocket) | Gleiche Schnittstelle wie das Webinterface | Hängt vom Router ab, Verzögerung schwankt |
+| ESP-NOW, direkt von ESP32 zu ESP32 | Kein Router, kurze Verzögerung, schnell bereit nach dem Aufwachen | Eigenes Protokoll, kleine Pakete (klassisch bis 250 Byte), gleicher Funkkanal nötig. Ist die Haupteinheit auch im WLAN, gibt der Router den Kanal vor |
+| Kabel, z. B. RS-485 oder CAN | Am störfestesten, kann die Bedieneinheit auch speisen | Fester Platz, Kabel nötig |
+
+Das Kabel für M7 und M8 führt ohnehin von der Maschinensteuerung zur Haupteinheit. Bei genügend Adern können Datenleitung und 24 V für die Bedieneinheit mitlaufen. Das wäre die stabilste Lösung, Funk bliebe dann für das Webinterface.
+
+**Stabilität der Verbindung**
+
+Frequenzumrichter und Spindel stören möglicherweise den Funk. Unabhängig vom Übertragungsweg sollte das Protokoll Folgendes können:
+
+- **Lebenszeichen:** Beide Seiten senden regelmässig. Bleibt es aus, zeigt die Bedieneinheit deutlich «keine Verbindung» und keine alten Werte.
+- **Halten mit Totmann:** Solange Vorfüllen gehalten wird, kommt z. B. alle 100 ms ein Signal. Bleibt es rund 400 ms aus, stoppt die Pumpe. Ein verlorener Stopp Befehl darf sie nie weiterlaufen lassen.
+- **Zielzustand statt Umschalten:** «MMS ein» statt «MMS umschalten». Ein doppelt empfangener Befehl schadet dann nicht.
+- **Laufnummer und Bestätigung:** Befehle werden bestätigt, bei Verlust wiederholt und veraltete verworfen.
+- **Voller Zustand:** Die Haupteinheit sendet immer den ganzen Zustand, nicht nur Änderungen. Nach einem Unterbruch stimmt die Anzeige sofort wieder.
+- **Versionsnummer im Protokoll,** damit unterschiedliche Firmwarestände auffallen.
+- **Feste Kopplung:** Die Haupteinheit nimmt nur Befehle gekoppelter Geräte an, verschlüsselt.
+- **Messen:** Empfangsstärke und verlorene Pakete anzeigen, Test mit laufender Spindel.
+
+**Webinterface und REST API**
+
+- Bedienen, Einstellen und Kalibrieren im Browser, auch vom Mobiltelefon.
+- REST für Befehle und Einstellungen, WebSocket für den laufenden Zustand.
+- Zugriffsschutz mit Passwort oder Token. Befehle nie als GET, damit kein Link versehentlich die Pumpe startet.
+- WLAN Zugangsdaten werden in einem Einrichtungsportal eingegeben und stehen nie im Code.
+- Firmware Update über das Netz, nur in Ruhe und mit Rückfall auf die alte Version.
+
+**Was sich mit dem ESP32 ändern würde**
+
+- Schrittimpulse weiterhin in Hardware (z. B. MCPWM oder RMT statt STM32 Timer), damit WLAN sie nicht stört. Vorher testen, ob auch rund 3 Hz sauber laufen.
+- Einstellungen im NVS Speicher, der Schreibvorgänge verteilt. Die Grenze von rund 10'000 pro Seite wird damit unkritisch.
+- Neue Pinbelegung, Boot Pins (Strapping) meiden. Watchdog und Startreihenfolge neu beschreiben.
+- Mehr Rechenleistung und mehr freie Pins, z. B. für den TMC2208 über UART (Strom und Diagnose per Software).
+
+**Weitere Ideen**
+
+- Profile je Material mit eigener Menge und Spit
+- Zähler für Ölverbrauch und Restmenge im Tank, Warnung bei wenig Öl
+- Füllstandssensor am Tank oder Waage unter dem Tank
+- Betriebsstunden des Pumpenschlauchs mit Hinweis zum Tausch
+- Drucksensor für die Luft: Warnung, wenn MMS läuft und kein Druck da ist
+- Sensor am Andruckbügel: Pumpe läuft nur bei geschlossenem Hebel, Hinweis zum Entlasten bei langem Stillstand
+- Ausgang «Störung» für Hupe oder Leuchte
+- Anbindung an Home Assistant, z. B. über MQTT, vorerst nur lesend
+- Protokoll der letzten Ereignisse und Fehler im Webinterface
+
+**Fragen zum Entscheiden**
+
+- [ ] Ein Gerät oder Haupteinheit mit Bedieneinheit?
+- [ ] STM32 oder ESP32?
+- [ ] Verbindung: WLAN, ESP-NOW oder Kabel?
+- [ ] Bedieneinheit mit Akku, Netzteil oder Speisung über Kabel? Tragbar oder fest montiert?
+- [ ] Welche Bedienelemente bleiben an der Haupteinheit, braucht sie ein eigenes Display?
+- [ ] Wie lang wird das Kabel für M7 und M8, und läuft die Datenleitung darin mit?
+- [ ] Bleibt die Leitung zur Düse bei rund 2 m, wenn die Haupteinheit beim Tank steht?
+
 ## Offene Punkte
 
 **Annahmen zu bestätigen**
@@ -340,7 +440,7 @@ Die Steuerung setzt voraus, dass Fusion für Alu M8 und für Kunststoff M7 ausgi
 
 - [ ] Fusion Postprozessor prüfen: Zuordnung Kühlarten zu M7/M8, Verhalten bei Werkzeugwechsel (siehe eigenen Abschnitt)
 
-* [ ] Eding CNC: Art und Spannung der Ausgänge für M7 und M8 (Open Collector oder Relais, 24 V?)
+* [ ] Eding CNC: Art der Ausgänge für M7 und M8 prüfen (24 V Signal, potentialfrei oder Open Collector), danach Anschluss wählen
 * [ ] Wie ist das Luftventil heute an M7 angeschlossen, und welche Spannung und welchen Strom braucht es?
 * [ ] Motorstrom (Vref) bei geschlossenem Hebel festlegen, Erwärmung prüfen
 * [ ] Höchste Drehzahl bei geschlossenem Hebel messen, aus dem Stand und mit Rampe
