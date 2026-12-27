@@ -1,0 +1,36 @@
+#!/bin/sh
+# Verhindert Commits mit persoenlichen oder schuetzenswerten Angaben.
+# Aktivieren, einmal je Klon:  git config core.hooksPath .githooks
+cd "$(git rev-parse --show-toplevel)" || exit 1
+. .githooks/pruefen.sh
+
+fehler=0
+[ -f "$WOERTER" ] || echo "Hinweis: $WOERTER fehlt, eigene Namen werden nicht geprueft (siehe CONTRIBUTING.md)." >&2
+
+alt=$IFS
+IFS='
+'
+for f in $(git -c core.quotepath=off diff --cached --name-only --diff-filter=ACMR); do
+    IFS=$alt
+    case "$f" in
+        PLAN.md|ANLAGE.md|.schutzwoerter|*/secrets.*|secrets.*|.env|*/.env|*.pem|*.key)
+            echo "GESPERRT  $f: Datei gehoert nicht ins Repo" >&2; fehler=1; continue ;;
+        LICENSE) continue ;;   # nennt den Urheber
+    esac
+    case "$f" in
+        *.jpg|*.jpeg|*.JPG|*.JPEG|*.heic|*.HEIC|*.tif|*.tiff|*.png|*.PNG)
+            if git show ":$f" | LC_ALL=C grep -aqE 'Exif|eXIf|ns\.adobe\.com/xap'; then
+                echo "GESPERRT  $f: Bild enthaelt Metadaten (evtl. Standort), vorher entfernen" >&2; fehler=1
+            fi ;;
+    esac
+    pruefe_text "$f (Dateiname)" "$f" || fehler=1
+    neu=$(git diff --cached -U0 --no-color --no-ext-diff -- "$f" | grep '^+' | grep -v '^+++ ' | cut -c2-)
+    pruefe_text "$f" "$neu" || fehler=1
+done
+IFS=$alt
+
+if [ $fehler -ne 0 ]; then
+    echo "" >&2
+    echo "Commit abgebrochen. Angaben entfernen oder in ANLAGE.md (lokal) verschieben." >&2
+    exit 1
+fi

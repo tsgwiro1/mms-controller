@@ -1,0 +1,12 @@
+# Arbeitsplan, Werte der eigenen Installation und Sperrliste der Commit-Prüfung.
+# Die allgemeine Fassung steht in docs/.
+PLAN.md
+ANLAGE.md
+.schutzwoerter
+
+# PlatformIO
+.pio/
+.vscode/
+
+# Arbeitsdateien
+.DS_Store
